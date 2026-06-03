@@ -34,11 +34,15 @@ router.get('/slots', async (req, res) => {
   if (!date) return res.status(400).json({ error: 'date is required' });
 
   // Get doctor working hours and slot duration
-  const { data: doctor } = await supabase
+  const { data: doctor, error: doctorError } = await supabase
     .from('doctors')
     .select('working_hours, slot_duration_minutes')
     .eq('id', req.doctorId)
     .single();
+
+  if (doctorError || !doctor) {
+    return res.status(404).json({ error: 'Doctor profile not found' });
+  }
 
   // Get booked appointments for that date
   const { data: booked } = await supabase
@@ -48,8 +52,11 @@ router.get('/slots', async (req, res) => {
     .eq('appointment_date', date)
     .neq('status', 'cancelled');
 
-  const bookedTimes = booked.map(a => a.appointment_time);
-  const dayName = new Date(date).toLocaleDateString('en-US', { weekday: 'short' }).toLowerCase();
+  const bookedTimes = (booked || []).map(a => a.appointment_time);
+  // Parse date parts directly to avoid UTC-offset day shift
+  const [y, m, d] = date.split('-').map(Number);
+  const days = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  const dayName = days[new Date(y, m - 1, d).getDay()];
   const hours = doctor.working_hours[dayName];
 
   if (!hours || hours === 'closed') {
@@ -119,15 +126,19 @@ router.post('/', async (req, res) => {
     .select(`*, patients (id, name, phone)`)
     .single();
 
-  if (error) return res.status(400).json({ error: error.message });
+  if (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'This slot is already booked' });
+    return res.status(400).json({ error: error.message });
+  }
   res.status(201).json({ appointment: data });
 });
 
 // PUT /appointments/:id — update (status change, reschedule)
 router.put('/:id', async (req, res) => {
+  const { appointment_date, appointment_time, status, problem, notes, follow_up_date } = req.body;
   const { data, error } = await supabase
     .from('appointments')
-    .update(req.body)
+    .update({ appointment_date, appointment_time, status, problem, notes, follow_up_date })
     .eq('id', req.params.id)
     .eq('doctor_id', req.doctorId)
     .select()

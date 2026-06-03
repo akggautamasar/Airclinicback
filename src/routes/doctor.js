@@ -44,9 +44,12 @@ router.post('/profile', async (req, res) => {
 
 // PUT /doctor/profile
 router.put('/profile', async (req, res) => {
+  const { name, phone, specialty, clinic_name, clinic_address,
+    license_number, working_hours, slot_duration_minutes, avatar_url } = req.body;
   const { data, error } = await supabase
     .from('doctors')
-    .update(req.body)
+    .update({ name, phone, specialty, clinic_name, clinic_address,
+      license_number, working_hours, slot_duration_minutes, avatar_url })
     .eq('id', req.doctorId)
     .select()
     .single();

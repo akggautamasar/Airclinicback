@@ -5,13 +5,12 @@ const authenticate = require('../middleware/auth');
 
 router.use(authenticate);
 
-// Generate invoice number
 function generateInvoiceNumber() {
   const date = new Date();
   const y = date.getFullYear().toString().slice(-2);
   const m = (date.getMonth() + 1).toString().padStart(2, '0');
   const d = date.getDate().toString().padStart(2, '0');
-  const rand = Math.floor(Math.random() * 9000) + 1000;
+  const rand = Math.floor(Math.random() * 900000) + 100000;
   return `INV-${y}${m}${d}-${rand}`;
 }
 
@@ -41,8 +40,12 @@ router.get('/summary', async (req, res) => {
   const currentYear = year || new Date().getFullYear();
   const currentMonth = month || new Date().getMonth() + 1;
 
-  const startDate = `${currentYear}-${String(currentMonth).padStart(2, '0')}-01`;
-  const endDate = new Date(currentYear, currentMonth, 0).toISOString().split('T')[0];
+  const yr = parseInt(currentYear, 10);
+  const mo = parseInt(currentMonth, 10);
+  const startDate = `${yr}-${String(mo).padStart(2, '0')}-01`;
+  // Build end-of-month date from parts to avoid UTC-offset shift
+  const lastDay = new Date(yr, mo, 0).getDate();
+  const endDate = `${yr}-${String(mo).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
 
   const { data, error } = await supabase
     .from('bills')
@@ -91,18 +94,22 @@ router.post('/', async (req, res) => {
   const actualPaid = paid_amount !== undefined ? Number(paid_amount) : total;
   const payment_status = actualPaid >= total ? 'paid' : actualPaid > 0 ? 'partial' : 'pending';
 
-  const { data, error } = await supabase
-    .from('bills')
-    .insert({
-      doctor_id: req.doctorId,
-      appointment_id, patient_id,
-      items, subtotal, discount, total,
-      payment_status, payment_method,
-      paid_amount: actualPaid,
-      invoice_number: generateInvoiceNumber()
-    })
-    .select(`*, patients (name, phone)`)
-    .single();
+  let data, error;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    ({ data, error } = await supabase
+      .from('bills')
+      .insert({
+        doctor_id: req.doctorId,
+        appointment_id, patient_id,
+        items, subtotal, discount, total,
+        payment_status, payment_method,
+        paid_amount: actualPaid,
+        invoice_number: generateInvoiceNumber()
+      })
+      .select(`*, patients (name, phone)`)
+      .single());
+    if (!error || !error.message?.includes('unique')) break;
+  }
 
   if (error) return res.status(400).json({ error: error.message });
   res.status(201).json({ bill: data });
@@ -110,9 +117,10 @@ router.post('/', async (req, res) => {
 
 // PUT /bills/:id — update payment
 router.put('/:id', async (req, res) => {
+  const { items, discount, payment_method, paid_amount, payment_status } = req.body;
   const { data, error } = await supabase
     .from('bills')
-    .update(req.body)
+    .update({ items, discount, payment_method, paid_amount, payment_status })
     .eq('id', req.params.id)
     .eq('doctor_id', req.doctorId)
     .select()

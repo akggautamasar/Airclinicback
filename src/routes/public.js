@@ -35,8 +35,10 @@ router.get('/slots/:doctorId', async (req, res) => {
     .neq('status', 'cancelled');
 
   const bookedTimes = (booked || []).map(a => a.appointment_time);
-  const days = ['sun','mon','tue','wed','thu','fri','sat'];
-  const dayName = days[new Date(date).getDay()];
+  // Parse date parts directly to avoid UTC-offset day shift
+  const [dy, dm, dd] = date.split('-').map(Number);
+  const days = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  const dayName = days[new Date(dy, dm - 1, dd).getDay()];
   const hours = doctor.working_hours?.[dayName];
 
   if (!hours || hours === 'closed') {
@@ -121,7 +123,10 @@ router.post('/book', async (req, res) => {
     .select()
     .single();
 
-  if (aptError) return res.status(400).json({ error: aptError.message });
+  if (aptError) {
+    if (aptError.code === '23505') return res.status(409).json({ error: 'This slot was just taken. Please pick another time.' });
+    return res.status(400).json({ error: aptError.message });
+  }
 
   res.status(201).json({
     success: true,

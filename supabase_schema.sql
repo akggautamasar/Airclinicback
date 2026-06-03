@@ -164,6 +164,15 @@ CREATE POLICY "doctors_own_visit_notes" ON visit_notes
   FOR ALL USING (auth.uid() = doctor_id);
 
 -- ============================================
+-- UNIQUE CONSTRAINTS
+-- ============================================
+-- Prevent double-booking the same slot at the DB level
+-- (partial index excludes cancelled appointments)
+CREATE UNIQUE INDEX idx_appointments_no_double_booking
+  ON appointments(doctor_id, appointment_date, appointment_time)
+  WHERE status != 'cancelled';
+
+-- ============================================
 -- INDEXES for performance
 -- ============================================
 CREATE INDEX idx_patients_doctor_id ON patients(doctor_id);

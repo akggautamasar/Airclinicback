@@ -69,9 +69,10 @@ router.post('/', async (req, res) => {
 
 // PUT /prescriptions/:id
 router.put('/:id', async (req, res) => {
+  const { diagnosis, medicines, advice, follow_up_days } = req.body;
   const { data, error } = await supabase
     .from('prescriptions')
-    .update(req.body)
+    .update({ diagnosis, medicines, advice, follow_up_days })
     .eq('id', req.params.id)
     .eq('doctor_id', req.doctorId)
     .select()
